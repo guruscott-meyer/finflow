@@ -43,7 +43,7 @@ services:
   # Each service owns its own database (BRD section 9). Host port 5433 avoids
   # clashing with any Postgres you may already run locally on 5432.
   account-db:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_DB: account
       POSTGRES_USER: account
@@ -61,7 +61,7 @@ services:
       - finflow
 
   transfer-db:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_DB: transfer
       POSTGRES_USER: transfer
@@ -79,7 +79,7 @@ services:
       - finflow
 
   ledger-db:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_DB: ledger
       POSTGRES_USER: ledger
@@ -97,7 +97,7 @@ services:
       - finflow
 
   fraud-db:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_DB: fraud
       POSTGRES_USER: fraud
@@ -115,7 +115,7 @@ services:
       - finflow
 
   notification-db:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_DB: notification
       POSTGRES_USER: notification
