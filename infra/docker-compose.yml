@@ -136,7 +136,7 @@ services:
   # open http://localhost:16686 to search and view traces. Traces are kept in memory,
   # so they are lost when this container restarts.
   jaeger:
-    image: jaegertracing/jaeger:2.17.0
+    image: jaegertracing/jaeger:2.23.0
     mem_limit: 512m
     ports:
       - "16686:16686"
