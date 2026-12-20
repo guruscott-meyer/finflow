@@ -1,0 +1,13 @@
+image:
+  repository: finflow/ledger-service
+port: 8083
+env:
+  DB_URL: jdbc:postgresql://postgres:5432/ledger
+  DB_USER: ledger
+secretEnv:
+  - name: DB_PASSWORD
+    secretName: finflow-db-credentials
+    key: ledger-password
+ingress:
+  paths:
+    - /ledger

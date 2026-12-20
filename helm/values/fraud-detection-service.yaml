@@ -1,0 +1,13 @@
+image:
+  repository: finflow/fraud-detection-service
+port: 8084
+env:
+  DB_URL: jdbc:postgresql://postgres:5432/fraud
+  DB_USER: fraud
+secretEnv:
+  - name: DB_PASSWORD
+    secretName: finflow-db-credentials
+    key: fraud-password
+ingress:
+  paths:
+    - /fraud

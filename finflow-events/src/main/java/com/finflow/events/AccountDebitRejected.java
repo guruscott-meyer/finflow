@@ -1,0 +1,14 @@
+package com.finflow.events;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.UUID;
+
+public record AccountDebitRejected(
+        UUID eventId,
+        Instant occurredAt,
+        UUID transferId,
+        TransferStep step,
+        UUID accountId,
+        String reason) implements FinflowMessage {
+}

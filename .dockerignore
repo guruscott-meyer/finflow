@@ -1,0 +1,16 @@
+# Keep the build context small and the build clean.
+**/target
+**/.git
+.git
+.idea
+.vscode
+*.iml
+**/*.log
+# Not needed to build the jars:
+infra
+docs
+scripts
+helm
+cicd
+argocd
+Jenkinsfile

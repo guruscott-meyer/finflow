@@ -1,0 +1,54 @@
+# Jenkins configured as code: nothing to click through. Passwords here are for development only.
+jenkins:
+  systemMessage: "FinFlow local CI. Development use only."
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_ID}"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          # Lets the pipeline read the code from GitHub and push the deployment commit back.
+          - usernamePassword:
+              scope: GLOBAL
+              id: "github-credentials"
+              description: "GitHub access for the pipeline"
+              username: "${GITHUB_USER}"
+              password: "${GITHUB_TOKEN}"
+
+unclassified:
+  location:
+    url: "http://localhost:8088/"
+
+# The pipeline job: finds every branch that has a Jenkinsfile and builds it. Checks GitHub every 2 minutes
+# (GitHub cannot call a Jenkins running on your laptop, so Jenkins asks instead).
+jobs:
+  - script: >
+      multibranchPipelineJob('finflow') {
+        displayName('FinFlow')
+        branchSources {
+          git {
+            id('finflow-github')
+            remote('https://github.com/guruscott-meyer/finflow.git')
+            credentialsId('github-credentials')
+          }
+        }
+        orphanedItemStrategy {
+          discardOldItems {
+            numToKeep(10)
+          }
+        }
+        triggers {
+          periodicFolderTrigger {
+            interval('2m')
+          }
+        }
+      }

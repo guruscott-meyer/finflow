@@ -1,0 +1,31 @@
+# GitHub opens pull requests when a library, base image or tool has a newer version.
+# Jenkins builds and tests each of those branches like any other, so an update is only merged
+# when everything still passes.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directories:
+      - "/"
+      - "/finflow-security"
+      - "/finflow-events"
+      - "/account-service"
+      - "/transfer-service"
+      - "/ledger-service"
+      - "/fraud-detection-service"
+      - "/notification-service"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker-compose
+    directory: "/infra"
+    schedule:
+      interval: weekly

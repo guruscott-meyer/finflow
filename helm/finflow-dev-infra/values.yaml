@@ -1,0 +1,54 @@
+# Everything here is for local development only. On AWS these are replaced by managed services
+# (RDS for the databases, MSK for Kafka) and a properly run Keycloak.
+
+postgres:
+  image: postgres:16-alpine
+  storage: 1Gi
+  adminPassword: postgres
+  # One database and one login per service: no service can read another's tables.
+  passwords:
+    account: account
+    transfer: transfer
+    ledger: ledger
+    fraud: fraud
+    notification: notification
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
+
+kafka:
+  image: apache/kafka:3.9.0
+  storage: 1Gi
+  heap: "-Xms256m -Xmx512m"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+
+keycloak:
+  image: quay.io/keycloak/keycloak:26.0
+  adminUser: admin
+  adminPassword: admin
+  # What Keycloak announces as its address in tokens. Reach it at this address with
+  # kubectl port-forward (scripts\k8s-forward.ps1).
+  hostname: http://localhost:8080
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+
+jaeger:
+  image: jaegertracing/jaeger:2.17.0
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi

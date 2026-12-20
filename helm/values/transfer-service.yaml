@@ -1,0 +1,13 @@
+image:
+  repository: finflow/transfer-service
+port: 8082
+env:
+  DB_URL: jdbc:postgresql://postgres:5432/transfer
+  DB_USER: transfer
+secretEnv:
+  - name: DB_PASSWORD
+    secretName: finflow-db-credentials
+    key: transfer-password
+ingress:
+  paths:
+    - /transfers

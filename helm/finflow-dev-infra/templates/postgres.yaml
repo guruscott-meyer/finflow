@@ -1,0 +1,115 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: finflow-db-credentials
+  labels:
+    app.kubernetes.io/part-of: finflow
+type: Opaque
+stringData:
+  postgres-password: {{ .Values.postgres.adminPassword | quote }}
+  {{- range $name, $password := .Values.postgres.passwords }}
+  {{ $name }}-password: {{ $password | quote }}
+  {{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  labels:
+    app.kubernetes.io/part-of: finflow
+data:
+  # Runs once, the first time the database starts. Creates one database and one login per service.
+  init.sh: |
+    #!/bin/sh
+    set -e
+    create_db() {
+      psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
+        -c "CREATE USER $1 WITH PASSWORD '$2'" \
+        -c "CREATE DATABASE $1 OWNER $1"
+    }
+    create_db account "$ACCOUNT_PASSWORD"
+    create_db transfer "$TRANSFER_PASSWORD"
+    create_db ledger "$LEDGER_PASSWORD"
+    create_db fraud "$FRAUD_PASSWORD"
+    create_db notification "$NOTIFICATION_PASSWORD"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/part-of: finflow
+spec:
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/part-of: finflow
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+        app.kubernetes.io/part-of: finflow
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: postgres
+          image: {{ .Values.postgres.image }}
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: finflow-db-credentials
+                  key: postgres-password
+            # A sub-folder, because the mounted volume's root may contain a lost+found folder.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            {{- range $name, $password := .Values.postgres.passwords }}
+            - name: {{ upper $name }}_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: finflow-db-credentials
+                  key: {{ $name }}-password
+            {{- end }}
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres"]
+            periodSeconds: 5
+            failureThreshold: 12
+          resources:
+            {{- toYaml .Values.postgres.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+      volumes:
+        - name: init
+          configMap:
+            name: postgres-init
+            defaultMode: 0755
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.postgres.storage }}

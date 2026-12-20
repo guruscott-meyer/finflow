@@ -1,0 +1,253 @@
+# The FinFlow pipeline.
+#
+#   every pull request and push:  build + test, check the Helm charts, build the five images
+#   push to main or a v* tag:     also push the images, and run the full end-to-end test
+#   push to main, if enabled:     deploy to Kubernetes (switched off until the AWS setup exists)
+#
+# How to set it up and what each setting does: docs/cicd.md
+
+name: FinFlow pipeline
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+# A newer push to the same branch cancels an older, still-running pull request run.
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Least privilege: jobs that need more ask for it themselves.
+permissions:
+  contents: read
+
+jobs:
+  # -------------------------------------------------------------------------------------------
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      # The tests start real Postgres databases with Testcontainers; the runner has Docker.
+      - name: Build and run all tests
+        run: mvn -B -ntp clean verify
+
+      - name: Keep the test reports if something failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: "**/target/surefire-reports/"
+
+  # -------------------------------------------------------------------------------------------
+  charts:
+    name: Check the Helm charts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+
+      - name: Install kubeconform (checks the generated YAML against the Kubernetes schemas)
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          sudo mv kubeconform /usr/local/bin/
+
+      - name: Lint, render and validate every chart
+        run: |
+          set -euo pipefail
+          services="account-service transfer-service ledger-service fraud-detection-service notification-service"
+          check() { kubeconform -strict -summary -ignore-missing-schemas; }
+
+          helm lint helm/finflow-dev-infra
+          helm template finflow-infra helm/finflow-dev-infra | check
+
+          for svc in $services; do
+            echo "== $svc"
+            helm lint helm/finflow-service -f helm/values/common.yaml -f "helm/values/$svc.yaml"
+            helm template "$svc" helm/finflow-service -f helm/values/common.yaml -f "helm/values/$svc.yaml" | check
+            # Again with the AWS example switched on, so the ingress, autoscaler and disruption budget are checked too.
+            helm template "$svc" helm/finflow-service -f helm/values/common.yaml -f "helm/values/$svc.yaml" \
+              -f helm/values/aws-example.yaml | check
+          done
+
+  # -------------------------------------------------------------------------------------------
+  images:
+    name: Image (${{ matrix.service }})
+    needs: [test, charts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - account-service
+          - transfer-service
+          - ledger-service
+          - fraud-detection-service
+          - notification-service
+    permissions:
+      contents: read
+      packages: write   # push to the GitHub container registry
+      id-token: write   # sign in to AWS without stored keys (only used when AWS_ROLE_ARN is set)
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Decide the image name and whether to push
+        id: image
+        run: |
+          registry="${{ vars.IMAGE_REGISTRY }}"
+          if [ -z "$registry" ]; then
+            registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          fi
+          echo "name=${registry}/finflow/${{ matrix.service }}" >> "$GITHUB_OUTPUT"
+          # Pull requests only build the image (to prove the Dockerfile works). Pushes to main or a tag also push it.
+          echo "push=${{ github.event_name == 'push' }}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign in to AWS
+        if: steps.image.outputs.push == 'true' && vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Sign in to Amazon ECR
+        if: steps.image.outputs.push == 'true' && vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Sign in to the GitHub container registry
+        if: steps.image.outputs.push == 'true' && vars.AWS_ROLE_ARN == ''
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Work out the image tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.image.outputs.name }}
+          tags: |
+            type=sha,format=short
+            type=ref,event=tag
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build (and push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          build-args: SERVICE=${{ matrix.service }}
+          push: ${{ steps.image.outputs.push == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  # -------------------------------------------------------------------------------------------
+  # The whole system, for real: Kafka, Keycloak, five databases, five services, and the same
+  # end-to-end script you run by hand. Only on pushes and manual runs, not on every pull request.
+  # Switch it off with the repository variable E2E_ENABLED=false.
+  e2e:
+    name: End-to-end test
+    needs: [test]
+    if: github.event_name != 'pull_request' && vars.E2E_ENABLED != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      # One at a time: building them together can run the runner out of memory.
+      - name: Build the images
+        working-directory: infra
+        run: |
+          for svc in account-service transfer-service ledger-service fraud-detection-service notification-service; do
+            docker compose --profile apps build "$svc"
+          done
+
+      - name: Start the system
+        working-directory: infra
+        run: |
+          docker compose up -d
+          docker compose --profile apps up -d
+
+      - name: Run the end-to-end script
+        shell: pwsh
+        run: ./scripts/e2e.ps1 -WaitSeconds 420
+
+      - name: Collect the logs
+        if: failure()
+        working-directory: infra
+        run: docker compose --profile apps logs --no-color > ../compose-logs.txt
+
+      - name: Keep the logs if something failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-logs
+          path: compose-logs.txt
+
+      - name: Stop the system
+        if: always()
+        working-directory: infra
+        run: docker compose --profile apps down -v
+
+  # -------------------------------------------------------------------------------------------
+  # Deploys the new images to the Kubernetes cluster. OFF until the cluster exists: it runs only when
+  # the repository variable DEPLOY_ENABLED is "true". The "production" environment can require a person to
+  # approve each deployment (Settings, Environments).
+  deploy:
+    name: Deploy to Kubernetes
+    needs: [images, e2e]
+    if: >-
+      always() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.DEPLOY_ENABLED == 'true' && needs.images.result == 'success' &&
+      (needs.e2e.result == 'success' || needs.e2e.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Connect to the cluster
+        run: aws eks update-kubeconfig --name "${{ vars.EKS_CLUSTER_NAME }}" --region "${{ vars.AWS_REGION }}"
+
+      # --atomic: if the new version does not become healthy, Helm puts the old one back by itself.
+      # helm/values/aws.yaml holds the real AWS settings (it is created in the Terraform step).
+      - name: Deploy the five services
+        run: |
+          set -euo pipefail
+          tag="sha-${GITHUB_SHA::7}"
+          for svc in account-service transfer-service ledger-service fraud-detection-service notification-service; do
+            helm upgrade --install "$svc" helm/finflow-service \
+              --namespace finflow --create-namespace \
+              -f helm/values/common.yaml -f "helm/values/$svc.yaml" -f helm/values/aws.yaml \
+              --set image.repository="${{ vars.IMAGE_REGISTRY }}/finflow/$svc" \
+              --set image.tag="$tag" \
+              --atomic --wait --timeout 6m
+          done

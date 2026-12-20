@@ -1,0 +1,313 @@
+# Settings shared by the five application containers (used with the "apps" profile).
+x-java-service: &java-service
+  profiles: ["apps"]
+  # A memory ceiling per service. Without one, every Java program sizes itself from ALL of Docker's
+  # memory, five of them add up to far more than exists, and the machine starts swapping (everything
+  # becomes minutes slower). MaxRAMPercentage is then a share of this ceiling, not of the whole VM.
+  mem_limit: 640m
+  networks:
+    - finflow
+  environment: &java-env
+    # TieredStopAtLevel=1 uses the fast compiler only: much less CPU while starting, plenty fast for development.
+    JAVA_OPTS: "-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError"
+    KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+    # Tokens say they come from localhost:8080 (what Keycloak is configured to announce), but a
+    # container cannot reach "localhost:8080", so signing keys are fetched from the keycloak container.
+    KEYCLOAK_ISSUER_URI: http://localhost:8080/realms/finflow
+    KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/finflow/protocol/openid-connect/certs
+    # Traces go to the jaeger container (the default, localhost, only works for services run from Maven).
+    MANAGEMENT_OTLP_TRACING_ENDPOINT: http://jaeger:4318/v1/traces
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: finflow-keycloak
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # Fixed public URL => the "iss" claim is always http://localhost:8080/realms/finflow,
+      # whether the token was fetched from your laptop or from inside the compose network.
+      KC_HOSTNAME: http://localhost:8080
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+    mem_limit: 1g
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./keycloak/finflow-realm.json:/opt/keycloak/data/import/finflow-realm.json:ro
+    networks:
+      - finflow
+
+  # Each service owns its own database (BRD section 9). Host port 5433 avoids
+  # clashing with any Postgres you may already run locally on 5432.
+  account-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: account
+      POSTGRES_USER: account
+      POSTGRES_PASSWORD: account
+    ports:
+      - "5433:5432"
+    volumes:
+      - account-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U account -d account"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - finflow
+
+  transfer-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: transfer
+      POSTGRES_USER: transfer
+      POSTGRES_PASSWORD: transfer
+    ports:
+      - "5434:5432"
+    volumes:
+      - transfer-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U transfer -d transfer"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - finflow
+
+  ledger-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ledger
+      POSTGRES_USER: ledger
+      POSTGRES_PASSWORD: ledger
+    ports:
+      - "5435:5432"
+    volumes:
+      - ledger-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ledger -d ledger"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - finflow
+
+  fraud-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: fraud
+      POSTGRES_USER: fraud
+      POSTGRES_PASSWORD: fraud
+    ports:
+      - "5436:5432"
+    volumes:
+      - fraud-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fraud -d fraud"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - finflow
+
+  notification-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: notification
+      POSTGRES_USER: notification
+      POSTGRES_PASSWORD: notification
+    ports:
+      - "5437:5432"
+    volumes:
+      - notification-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notification -d notification"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - finflow
+
+  # Trace viewer. All services send their spans here (OTLP over HTTP on 4318);
+  # open http://localhost:16686 to search and view traces. Traces are kept in memory,
+  # so they are lost when this container restarts.
+  jaeger:
+    image: jaegertracing/jaeger:2.17.0
+    mem_limit: 512m
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+      - "4318:4318"
+    networks:
+      - finflow
+
+  # Single-node Kafka in KRaft mode (no ZooKeeper). Two listeners:
+  #   localhost:9092 -> for services you run from your IDE / Maven on Windows
+  #   kafka:19092    -> for services running inside the compose network
+  kafka:
+    image: apache/kafka:3.9.0
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:19092,CONTROLLER://:9093,HOST://:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:19092,HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+    mem_limit: 768m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list > /dev/null 2>&1"]
+      # The check starts a Java program each time, which is slow on a busy machine, so it is generous.
+      interval: 15s
+      timeout: 30s
+      retries: 12
+      start_period: 60s
+    networks:
+      - finflow
+
+  # ---- The application services. Started only with:  docker compose --profile apps up -d --build ----
+  account-service:
+    <<: *java-service
+    build:
+      context: ..
+      args:
+        SERVICE: account-service
+    image: finflow/account-service:dev
+    ports:
+      - "8081:8081"
+    environment:
+      <<: *java-env
+      DB_URL: jdbc:postgresql://account-db:5432/account
+    depends_on:
+      account-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8081/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  transfer-service:
+    <<: *java-service
+    build:
+      context: ..
+      args:
+        SERVICE: transfer-service
+    image: finflow/transfer-service:dev
+    ports:
+      - "8082:8082"
+    environment:
+      <<: *java-env
+      DB_URL: jdbc:postgresql://transfer-db:5432/transfer
+    depends_on:
+      transfer-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8082/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  ledger-service:
+    <<: *java-service
+    build:
+      context: ..
+      args:
+        SERVICE: ledger-service
+    image: finflow/ledger-service:dev
+    ports:
+      - "8083:8083"
+    environment:
+      <<: *java-env
+      DB_URL: jdbc:postgresql://ledger-db:5432/ledger
+    depends_on:
+      ledger-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8083/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  fraud-detection-service:
+    <<: *java-service
+    build:
+      context: ..
+      args:
+        SERVICE: fraud-detection-service
+    image: finflow/fraud-detection-service:dev
+    ports:
+      - "8084:8084"
+    environment:
+      <<: *java-env
+      DB_URL: jdbc:postgresql://fraud-db:5432/fraud
+    depends_on:
+      fraud-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8084/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  notification-service:
+    <<: *java-service
+    build:
+      context: ..
+      args:
+        SERVICE: notification-service
+    image: finflow/notification-service:dev
+    ports:
+      - "8085:8085"
+    environment:
+      <<: *java-env
+      DB_URL: jdbc:postgresql://notification-db:5432/notification
+    depends_on:
+      notification-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8085/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+volumes:
+  account-db-data:
+  transfer-db-data:
+  ledger-db-data:
+  fraud-db-data:
+  notification-db-data:
+  kafka-data:
+
+networks:
+  finflow:
+    name: finflow

@@ -1,0 +1,48 @@
+# AN EXAMPLE of what changes on AWS (EKS). It is not used when running locally, and it is finished
+# in the AWS/Terraform step: real image addresses, role ARNs, host names and database addresses
+# come from that step. Use it as an extra -f file after common.yaml and the service's own file.
+
+replicaCount: 3                    # at least one pod per availability zone
+
+# Production Java options: the default garbage collector and full optimisation.
+javaOpts: "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"
+
+topologySpread:
+  enabled: true                    # spread pods across zones (NFR-AWS-1)
+
+podDisruptionBudget:
+  enabled: true                    # always keep 2 pods up during node maintenance
+  minAvailable: 2
+
+autoscaling:                       # add pods as load grows (NFR-AWS-8); needs metrics-server
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 9
+  targetCPUUtilizationPercentage: 70
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 768Mi
+
+image:
+  pullPolicy: IfNotPresent         # repository is set to the ECR address by the pipeline
+
+serviceAccount:
+  annotations: {}                  # per service: eks.amazonaws.com/role-arn: arn:aws:iam::<account>:role/<service> (IRSA, NFR-AWS-5)
+
+ingress:                           # the AWS load balancer is the only way in (NFR-AWS-4)
+  enabled: true
+  className: alb
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/healthcheck-path: /actuator/health/readiness
+  host: ""                         # e.g. api.finflow.example.com
+
+# The database address, the Kafka address, and the secret that holds the password also change:
+#   env.DB_URL                        -> the RDS address
+#   env.KAFKA_BOOTSTRAP_SERVERS       -> the MSK brokers
+#   secretEnv[0].secretName           -> a Secret filled from AWS Secrets Manager (NFR-AWS-6)

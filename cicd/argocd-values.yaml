@@ -1,0 +1,9 @@
+# Settings for the Argo CD Helm chart, trimmed for a laptop.
+dex:
+  enabled: false            # single sign-on is not needed locally
+notifications:
+  enabled: false
+configs:
+  cm:
+    # How often Argo CD checks Git for changes (the pipeline also asks it to check right away).
+    timeout.reconciliation: 30s

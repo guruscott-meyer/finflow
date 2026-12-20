@@ -1,0 +1,13 @@
+image:
+  repository: finflow/account-service
+port: 8081
+env:
+  DB_URL: jdbc:postgresql://postgres:5432/account
+  DB_USER: account
+secretEnv:
+  - name: DB_PASSWORD
+    secretName: finflow-db-credentials
+    key: account-password
+ingress:
+  paths:
+    - /accounts

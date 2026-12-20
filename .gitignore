@@ -1,0 +1,9 @@
+target/
+.idea/
+*.iml
+.vscode/
+*.log
+scripts/.k8s-forward.pids
+cicd/.env
+cicd/kubeconfig
+scripts/.argocd-forward.pid

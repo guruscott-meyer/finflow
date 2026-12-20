@@ -1,0 +1,90 @@
+# Applied once by scripts\argocd-install.ps1. From then on Argo CD deploys whatever is in Git:
+#   - the infrastructure (Postgres, Kafka, Keycloak with the finflow realm, Jaeger)
+#   - the five services, each running the image version Jenkins wrote into helm/values/tags/
+#
+# repoURL is your GitHub repository.
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: finflow
+  namespace: argocd
+spec:
+  description: FinFlow
+  sourceRepos:
+    - https://github.com/guruscott-meyer/finflow.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: finflow
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: finflow-infra
+  namespace: argocd
+spec:
+  project: finflow
+  source:
+    repoURL: https://github.com/guruscott-meyer/finflow.git
+    targetRevision: main
+    path: helm/finflow-dev-infra
+    helm:
+      releaseName: finflow-infra
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: finflow
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+  # Kubernetes fills in defaults on a StatefulSet's volume claims, which would show as a permanent difference.
+  ignoreDifferences:
+    - group: apps
+      kind: StatefulSet
+      jsonPointers:
+        - /spec/volumeClaimTemplates
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: finflow-services
+  namespace: argocd
+spec:
+  generators:
+    - list:
+        elements:
+          - service: account-service
+          - service: transfer-service
+          - service: ledger-service
+          - service: fraud-detection-service
+          - service: notification-service
+  template:
+    metadata:
+      name: '{{service}}'
+    spec:
+      project: finflow
+      source:
+        repoURL: https://github.com/guruscott-meyer/finflow.git
+        targetRevision: main
+        path: helm/finflow-service
+        helm:
+          # The chart uses the release name as the service name, so it must be the service's name.
+          releaseName: '{{service}}'
+          valueFiles:
+            - ../values/common.yaml
+            - ../values/{{service}}.yaml
+            - ../values/tags/{{service}}.yaml
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: finflow
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

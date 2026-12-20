@@ -1,0 +1,16 @@
+# Settings shared by all five services (passed with -f before the service's own file).
+
+# Java options for development: the same as the compose file. Serial GC and the fast compiler use far less
+# memory and CPU while starting. aws-example.yaml puts back the production settings.
+javaOpts: "-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError"
+
+env:
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  # Tokens say they come from localhost:8080 (what Keycloak announces), but a pod cannot reach
+  # "localhost:8080", so the signing keys are fetched from the keycloak Service instead.
+  KEYCLOAK_ISSUER_URI: http://localhost:8080/realms/finflow
+  KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/finflow/protocol/openid-connect/certs
+  MANAGEMENT_OTLP_TRACING_ENDPOINT: http://jaeger:4318/v1/traces
+  # Finish in-flight requests when Kubernetes stops a pod.
+  SERVER_SHUTDOWN: graceful
+  SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 20s

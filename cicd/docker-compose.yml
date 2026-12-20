@@ -1,0 +1,49 @@
+# The local CI toolchain: a Docker registry and Jenkins. The code lives on GitHub.
+# Start it with scripts\cicd-up.ps1 (it does the setup this file cannot do by itself).
+name: finflow-cicd
+
+services:
+  # Where Jenkins pushes the images it builds. The cluster pulls them from here.
+  # Images are named localhost:5001/finflow/<service>:<tag>.
+  registry:
+    image: registry:2
+    container_name: finflow-registry
+    ports:
+      - "5001:5000"
+    volumes:
+      - registry-data:/var/lib/registry
+    mem_limit: 256m
+
+  jenkins:
+    build: ./jenkins
+    container_name: finflow-jenkins
+    # DEVELOPMENT ONLY: root lets Jenkins use the Docker socket below, which gives it full control of Docker.
+    user: root
+    ports:
+      - "8088:8080"
+    environment:
+      JAVA_OPTS: "-Xmx768m -Djenkins.install.runSetupWizard=false"
+      CASC_JENKINS_CONFIG: /usr/share/jenkins/casc/casc.yaml
+      JENKINS_ADMIN_ID: finflow
+      JENKINS_ADMIN_PASSWORD: finflow-dev
+      # Written to cicd/.env by scripts\cicd-up.ps1
+      GITHUB_USER: ${GITHUB_USER:-guruscott-meyer}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      # Tests start databases with Testcontainers on the host's Docker; this is how to reach them.
+      TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
+      KUBECONFIG: /var/jenkins_home/.kube/config
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      - "kubernetes.docker.internal:host-gateway"
+    volumes:
+      - jenkins-home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+      - m2-cache:/root/.m2
+      # A copy of your cluster login, made by scripts\cicd-up.ps1 (lets Jenkins check what Argo CD deployed).
+      - ./kubeconfig:/var/jenkins_home/.kube/config:ro
+    mem_limit: 3g
+
+volumes:
+  registry-data:
+  jenkins-home:
+  m2-cache:

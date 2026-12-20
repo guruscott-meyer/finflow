@@ -1,0 +1,13 @@
+image:
+  repository: finflow/notification-service
+port: 8085
+env:
+  DB_URL: jdbc:postgresql://postgres:5432/notification
+  DB_USER: notification
+secretEnv:
+  - name: DB_PASSWORD
+    secretName: finflow-db-credentials
+    key: notification-password
+ingress:
+  paths:
+    - /notifications

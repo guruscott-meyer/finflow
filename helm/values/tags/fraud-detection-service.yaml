@@ -1,0 +1,5 @@
+# Written by the Jenkins pipeline after each successful build. Do not edit by hand.
+# "bootstrap" is a placeholder: the pods cannot start until the first pipeline run replaces it.
+image:
+  repository: localhost:5001/finflow/fraud-detection-service
+  tag: bootstrap

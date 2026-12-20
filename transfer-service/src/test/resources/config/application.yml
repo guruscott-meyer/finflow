@@ -1,0 +1,14 @@
+# Tests run without a Kafka broker: no listeners, no topic creation, no outbox publishing.
+# The saga timeout sweeper is off too; its tests call it directly.
+spring:
+  kafka:
+    listener:
+      auto-startup: false
+    admin:
+      auto-create: false
+
+finflow:
+  outbox:
+    publisher-enabled: false
+  saga:
+    sweeper-enabled: false

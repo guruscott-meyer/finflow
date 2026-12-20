@@ -1,0 +1,5 @@
+{{ include "finflow-service.name" . }} is installed in namespace {{ .Release.Namespace }}.
+
+  kubectl get pods -n {{ .Release.Namespace }} -l app.kubernetes.io/name={{ include "finflow-service.name" . }}
+  kubectl logs -n {{ .Release.Namespace }} deploy/{{ include "finflow-service.name" . }}
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "finflow-service.name" . }} {{ .Values.port }}:{{ .Values.port }}
