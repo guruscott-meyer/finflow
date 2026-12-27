@@ -15,7 +15,7 @@ services:
     mem_limit: 256m
 
   jenkins:
-    build: ./jenkins
+    build: ../jenkins
     container_name: finflow-jenkins
     # DEVELOPMENT ONLY: root lets Jenkins use the Docker socket below, which gives it full control of Docker.
     user: root

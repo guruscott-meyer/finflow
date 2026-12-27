@@ -10,7 +10,13 @@
 
  Run from the finflow folder:   .\scripts\cicd-up.ps1
  Safe to run again: it only does what is missing.
+
+ If pasting into the hidden prompt does not work for you, you can pass the token on the command line instead:
+   .\scripts\cicd-up.ps1 -GitHubToken "github_pat_..."
+ (Not recommended otherwise: PowerShell keeps a history of what you type.)
 #>
+param([string]$GitHubToken = "")
+
 $ErrorActionPreference = "Stop"
 
 # Older Windows PowerShell does not use a modern enough TLS version for GitHub unless told to.
@@ -54,17 +60,41 @@ function Wait-Url([string]$Url, [int]$Seconds, [string]$Name) {
     throw ($Name + " did not become ready within " + $Seconds + " seconds. Check it with: docker compose -f cicd\docker-compose.yml logs")
 }
 
-# Returns the repository details if the token works, or throws a clear message.
-function Get-Repository([string]$Token) {
-    $headers = @{ Authorization = ("Bearer " + $Token); "User-Agent" = "finflow-cicd"; Accept = "application/vnd.github+json" }
+# Cleans up what was pasted: spaces, quotes, and a leading word such as "token" or "Bearer".
+function Normalize-Token([string]$Value) {
+    if (-not $Value) { return "" }
+    $t = $Value.Trim().Trim('"').Trim("'")
+    $t = $t -replace "(?i)^(token|bearer)\s+", ""
+    return $t.Trim()
+}
+
+function Read-SecretToken {
+    $secure = Read-Host "Paste the token here (nothing is shown as you type), then press Enter" -AsSecureString
+    $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+    return (Normalize-Token $plain)
+}
+
+# Says what was received WITHOUT showing it, so a wrong paste is easy to spot.
+function Show-TokenInfo([string]$Value) {
+    $kind = "a format I do not recognise (GitHub tokens start with github_pat_ or ghp_)"
+    if ($Value -like "github_pat_*") { $kind = "a fine-grained token" }
+    elseif ($Value -like "ghp_*") { $kind = "a classic token" }
+    return ("Token received: " + $Value.Length + " characters, looks like " + $kind + ".")
+}
+
+# Asks GitHub whether the token works. Returns Ok, Status and a Message.
+function Test-GitHubToken([string]$Value) {
+    $headers = @{ Authorization = ("Bearer " + $Value); "User-Agent" = "finflow-cicd"; Accept = "application/vnd.github+json" }
     try {
-        return Invoke-RestMethod -Uri $apiUrl -Headers $headers
+        $repo = Invoke-RestMethod -Uri $apiUrl -Headers $headers
+        return [pscustomobject]@{ Ok = $true; Status = 200; Message = ""; Repo = $repo }
     } catch {
         $status = 0
         if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
-        if ($status -eq 401) { throw "GitHub rejected the token (it is wrong, expired or revoked). Create a new one (docs\cicd.md, part 2)." }
-        if ($status -eq 404) { throw "GitHub says the repository was not found. Check that https://github.com/guruscott-meyer/finflow exists and that the token has access to it." }
-        throw ("Could not reach GitHub: " + $_.Exception.Message)
+        $message = "Could not reach GitHub: " + $_.Exception.Message
+        if ($status -eq 401) { $message = "GitHub rejected this token (it is wrong, incomplete, expired or revoked)." }
+        if ($status -eq 404) { $message = "GitHub says the repository was not found. Either https://github.com/guruscott-meyer/finflow does not exist, or this token was not given access to it." }
+        return [pscustomobject]@{ Ok = $false; Status = $status; Message = $message; Repo = $null }
     }
 }
 
@@ -84,17 +114,38 @@ if ($dirty.Output) {
 
 Step "Checking your GitHub access token"
 $token = $null
-if (Test-Path $envFile) {
+if ($GitHubToken) {
+    $token = Normalize-Token $GitHubToken
+} elseif (Test-Path $envFile) {
     $line = Get-Content $envFile | Where-Object { $_ -match "^GITHUB_TOKEN=.+" } | Select-Object -First 1
     if ($line) { $token = ($line -replace "^GITHUB_TOKEN=", "").Trim() }
 }
-if (-not $token) {
-    Write-Host "Jenkins and Argo CD need an access token for your GitHub repository (docs\cicd.md, part 2 shows how to create one)."
-    $secure = Read-Host "Paste the token here (nothing is shown as you type)" -AsSecureString
-    $token = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)).Trim()
-    if (-not $token) { throw "No token entered." }
+
+$repo = $null
+$attempts = 0
+while (-not $repo) {
+    if (-not $token) {
+        if ($attempts -ge 3) {
+            throw "Three tokens in a row did not work. Check the steps in docs\cicd.md (part 2), and test the token by hand as described under 'When something goes wrong'."
+        }
+        Write-Host "Jenkins and Argo CD need an access token for your GitHub repository (docs\cicd.md, part 2 shows how to create one)."
+        $token = Read-SecretToken
+        $attempts++
+        if (-not $token) {
+            Write-Host "Nothing was entered." -ForegroundColor Yellow
+            continue
+        }
+    }
+    Write-Host (Show-TokenInfo $token)
+    $result = Test-GitHubToken $token
+    if ($result.Ok) {
+        $repo = $result.Repo
+    } else {
+        Write-Host $result.Message -ForegroundColor Yellow
+        if ($result.Status -ne 401 -and $result.Status -ne 404) { throw $result.Message }
+        $token = $null
+    }
 }
-$repo = Get-Repository $token
 if ($repo.permissions -and -not $repo.permissions.push) {
     throw "The token can read the repository but not write to it. Jenkins has to push the new image version, so it needs permission 'Contents: Read and write' (docs\cicd.md, part 2)."
 }
