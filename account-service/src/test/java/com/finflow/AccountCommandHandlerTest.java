@@ -1,4 +1,4 @@
-package com.finflow.account;
+package com.finflow;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -15,6 +15,9 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.finflow.account.Account;
+import com.finflow.account.AccountCommandHandler;
+import com.finflow.account.AccountService;
 import com.finflow.events.AccountCreditRejected;
 import com.finflow.events.AccountCredited;
 import com.finflow.events.AccountDebitRejected;

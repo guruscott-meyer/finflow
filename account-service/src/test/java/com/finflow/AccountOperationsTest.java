@@ -1,4 +1,4 @@
-package com.finflow.account;
+package com.finflow;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -18,6 +18,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+
+import com.finflow.account.Account;
+import com.finflow.account.AccountExceptions;
+import com.finflow.account.AccountService;
+import com.finflow.account.MovementType;
 
 @SpringBootTest
 @Import(PostgresTestConfig.class)
