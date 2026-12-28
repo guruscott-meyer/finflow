@@ -4,6 +4,7 @@ target/
 .vscode/
 *.log
 scripts/.k8s-forward.pids
+scripts/.k8s-forward.ports
 cicd/.env
 cicd/kubeconfig
 scripts/.argocd-forward.pid

@@ -13,6 +13,7 @@ param(
 )
 
 $pidFile = Join-Path $PSScriptRoot ".k8s-forward.pids"
+$portFile = Join-Path $PSScriptRoot ".k8s-forward.ports"
 
 function Stop-Forwards {
     if (Test-Path $pidFile) {
@@ -23,6 +24,7 @@ function Stop-Forwards {
         }
         Remove-Item $pidFile -ErrorAction SilentlyContinue
     }
+    Remove-Item $portFile -ErrorAction SilentlyContinue
 }
 
 # Always clear forwards from an earlier run first, otherwise the ports would still be taken.
@@ -44,22 +46,31 @@ $targets = @(
 )
 
 $started = @()
+$mapping = @()
 foreach ($target in $targets) {
     $name = $target[0]
     $port = $target[1]
-    $arguments = @("port-forward", "--namespace", $Namespace, ("svc/" + $name), ($port.ToString() + ":" + $port.ToString()))
+    # If another program already uses the port (for example a local IDE run), use the next free one.
+    $localPort = $port
+    while (Test-NetConnection -ComputerName localhost -Port $localPort -InformationLevel Quiet -WarningAction SilentlyContinue) {
+        $localPort += 10000
+    }
+    $arguments = @("port-forward", "--namespace", $Namespace, ("svc/" + $name), ($localPort.ToString() + ":" + $port.ToString()))
     $process = Start-Process -FilePath $kubectl -ArgumentList $arguments -WindowStyle Hidden -PassThru
     $started += $process.Id
+    $mapping += ($name + "=" + $localPort)
 }
 $started | Set-Content $pidFile
+$mapping | Set-Content $portFile
 
 Start-Sleep -Seconds 4
-foreach ($target in $targets) {
-    $open = Test-NetConnection -ComputerName localhost -Port $target[1] -InformationLevel Quiet -WarningAction SilentlyContinue
+foreach ($line in $mapping) {
+    $name, $localPort = $line -split "=", 2
+    $open = Test-NetConnection -ComputerName localhost -Port ([int]$localPort) -InformationLevel Quiet -WarningAction SilentlyContinue
     if ($open) {
-        Write-Host ("  OK    " + $target[0] + " on localhost:" + $target[1]) -ForegroundColor Green
+        Write-Host ("  OK    " + $name + " on localhost:" + $localPort) -ForegroundColor Green
     } else {
-        Write-Host ("  WAIT  " + $target[0] + " on localhost:" + $target[1] + " (is its pod ready? kubectl get pods -n " + $Namespace + ")") -ForegroundColor Yellow
+        Write-Host ("  WAIT  " + $name + " on localhost:" + $localPort + " (is its pod ready? kubectl get pods -n " + $Namespace + ")") -ForegroundColor Yellow
     }
 }
 Write-Host ""

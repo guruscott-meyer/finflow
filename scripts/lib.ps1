@@ -2,13 +2,25 @@
 # Load them in your window with:   . .\scripts\lib.ps1        (note the leading dot and space)
 # If scripts are blocked, run this first:  Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
-$KC       = "http://localhost:8080/realms/finflow/protocol/openid-connect/token"
-$ACCOUNT  = "http://localhost:8081"
-$TRANSFER = "http://localhost:8082"
-$LEDGER   = "http://localhost:8083"
-$FRAUD    = "http://localhost:8084"
-$NOTIFY   = "http://localhost:8085"
-$JAEGER   = "http://localhost:16686"
+# Default ports. scripts\k8s-forward.ps1 writes the ports it actually uses to .k8s-forward.ports
+# (it picks a free port when another program holds the default one).
+$ports = @{
+    keycloak = 8080; "account-service" = 8081; "transfer-service" = 8082
+    "ledger-service" = 8083; "fraud-detection-service" = 8084; "notification-service" = 8085; jaeger = 16686
+}
+$portFile = Join-Path $PSScriptRoot ".k8s-forward.ports"
+if (Test-Path $portFile) {
+    foreach ($line in Get-Content $portFile) {
+        if ($line -match "^([\w-]+)=(\d+)$" -and $ports.ContainsKey($Matches[1])) { $ports[$Matches[1]] = [int]$Matches[2] }
+    }
+}
+$KC       = "http://localhost:" + $ports.keycloak + "/realms/finflow/protocol/openid-connect/token"
+$ACCOUNT  = "http://localhost:" + $ports."account-service"
+$TRANSFER = "http://localhost:" + $ports."transfer-service"
+$LEDGER   = "http://localhost:" + $ports."ledger-service"
+$FRAUD    = "http://localhost:" + $ports."fraud-detection-service"
+$NOTIFY   = "http://localhost:" + $ports."notification-service"
+$JAEGER   = "http://localhost:" + $ports.jaeger
 
 # Tokens last 5 minutes. Call these again when you get 401s.
 function Get-Token([string]$User, [string]$Password) {

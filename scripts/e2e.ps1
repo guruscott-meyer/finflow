@@ -53,7 +53,7 @@ foreach ($svc in $services) {
 }
 
 # Keycloak takes the longest to start. Wait until it has loaded the finflow realm.
-$realmUrl = "http://localhost:8080/realms/finflow/.well-known/openid-configuration"
+$realmUrl = $KC -replace "/protocol/openid-connect/token$", "/.well-known/openid-configuration"
 $waited = $false
 do {
     $r = Invoke-Api GET $realmUrl
