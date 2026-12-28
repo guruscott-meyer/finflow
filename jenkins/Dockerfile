@@ -6,6 +6,7 @@ USER root
 
 ARG MAVEN_VERSION=3.9.9
 ARG DOCKER_VERSION=27.3.1
+ARG BUILDX_VERSION=0.19.0
 ARG HELM_VERSION=3.16.2
 ARG KUBECTL_VERSION=1.31.2
 ARG KUBECONFORM_VERSION=0.6.7
@@ -22,6 +23,11 @@ RUN curl -fsSL "https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/b
 RUN curl -fsSL "https://download.docker.com/linux/static/stable/x86_64/docker-${DOCKER_VERSION}.tgz" | tar -xz -C /tmp \
  && mv /tmp/docker/docker /usr/local/bin/docker \
  && rm -rf /tmp/docker
+
+# The buildx plugin: the pipeline sets DOCKER_BUILDKIT=1, which needs it.
+RUN mkdir -p /usr/local/lib/docker/cli-plugins \
+ && curl -fsSL "https://github.com/docker/buildx/releases/download/v${BUILDX_VERSION}/buildx-v${BUILDX_VERSION}.linux-amd64" -o /usr/local/lib/docker/cli-plugins/docker-buildx \
+ && chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx
 
 RUN curl -fsSL "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz -C /tmp \
  && mv /tmp/linux-amd64/helm /usr/local/bin/helm \
