@@ -1,5 +1,4 @@
-# Written by the Jenkins pipeline after each successful build. Do not edit by hand.
-# "bootstrap" is a placeholder: the pods cannot start until the first pipeline run replaces it.
+# Written by the Jenkins pipeline. Do not edit by hand.
 image:
   repository: localhost:5001/finflow/account-service
-  tag: bootstrap
+  tag: sha-c85b72a
