@@ -1,4 +1,4 @@
-package com.finflow;
+package com.finflow.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
