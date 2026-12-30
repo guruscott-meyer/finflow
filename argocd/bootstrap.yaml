@@ -1,6 +1,7 @@
 # Applied once by scripts\argocd-install.ps1. From then on Argo CD deploys whatever is in Git:
 #   - the infrastructure (Postgres, Kafka, Keycloak with the finflow realm, Jaeger)
 #   - the five services, each running the image version Jenkins wrote into helm/values/tags/
+#   - the monitoring: Prometheus, Loki, Alloy and Grafana
 #
 # repoURL is your GitHub repository.
 ---
@@ -48,6 +49,31 @@ spec:
       kind: StatefulSet
       jsonPointers:
         - /spec/volumeClaimTemplates
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: finflow-observability
+  namespace: argocd
+spec:
+  project: finflow
+  source:
+    repoURL: https://github.com/guruscott-meyer/finflow.git
+    targetRevision: main
+    path: helm/finflow-observability
+    helm:
+      releaseName: finflow-observability
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: finflow
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # The dashboards are large ConfigMaps; this avoids a size limit on the usual way of applying them.
+      - ServerSideApply=true
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet

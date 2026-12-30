@@ -1,0 +1,98 @@
+# Alert rules. Without an Alertmanager nothing is sent anywhere: they show up in Grafana (Alerting, Alert rules)
+# and at Prometheus's own Alerts page, which is enough to see them fire when you break something on purpose.
+groups:
+  - name: finflow
+    rules:
+      - alert: ServiceDown
+        expr: up{job="finflow-services"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service }} is down"
+          description: "Prometheus has not been able to read the metrics of {{ $labels.pod }} for 2 minutes."
+
+      - alert: NoServicesReporting
+        expr: absent(up{job="finflow-services"} == 1)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No FinFlow service is reporting metrics"
+
+      - alert: TransferStuck
+        expr: max(finflow_transfers_escalated) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "A transfer is stuck and has been escalated"
+          description: "Retries have not moved it forward. See the 'Stuck transfers' alerts in the notification service."
+
+      - alert: TransferSlow
+        expr: max(finflow_transfers_oldest_in_flight_seconds) > 300
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A transfer has been waiting for an answer for over 5 minutes"
+
+      - alert: ReversalFailed
+        expr: max(finflow_transfers_by_status{status="REVERSAL_FAILED"}) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A flagged transfer could not be reversed and needs a person"
+
+      - alert: LedgerOutOfBalance
+        expr: max(finflow_ledger_unbalanced_journals) > 0 or abs(max(finflow_ledger_net_sum)) > 0.0001
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The ledger does not balance"
+          description: "A journal's entries do not sum to zero. This should be impossible: investigate immediately."
+
+      - alert: MessagesDeadLettered
+        expr: sum(increase(finflow_messages_dead_lettered_total[10m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Messages were moved to a dead-letter topic"
+          description: "A message failed every retry and was parked. Look at the <topic>.DLT topics and the service logs."
+
+      - alert: OutboxBacklog
+        expr: max by (service) (finflow_outbox_oldest_pending_seconds) > 120
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }} cannot send its messages to Kafka"
+
+      - alert: KafkaConsumerLag
+        expr: max by (service) (kafka_consumer_fetch_manager_records_lag_max) > 500
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }} is falling behind on Kafka messages"
+
+      - alert: HighErrorRate
+        expr: >-
+          sum by (service) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+          / sum by (service) (rate(http_server_requests_seconds_count[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 5% of {{ $labels.service }} requests fail"
+
+      - alert: HighLatency
+        expr: >-
+          histogram_quantile(0.95, sum by (le, service) (rate(http_server_requests_seconds_bucket[5m]))) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }} is slow: 95% of requests take over a second"

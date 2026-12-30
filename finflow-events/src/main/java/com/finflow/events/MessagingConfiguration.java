@@ -17,6 +17,8 @@ import org.springframework.util.backoff.FixedBackOff;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.micrometer.core.instrument.MeterRegistry;
+
 import io.micrometer.tracing.Tracer;
 
 /**
@@ -41,14 +43,25 @@ public class MessagingConfiguration {
         return new OutboxPublisher(jdbc, kafka, tracers);
     }
 
+    /** How many messages wait in the outbox, and for how long. Only services that have an outbox publish it. */
+    @Bean
+    @ConditionalOnProperty(name = "finflow.outbox.publisher-enabled", havingValue = "true", matchIfMissing = true)
+    public OutboxMetrics outboxMetrics(JdbcClient jdbc, MeterRegistry registry) {
+        return new OutboxMetrics(jdbc, registry);
+    }
+
     /**
      * A message that keeps failing is retried 3 times, then parked on "<topic>.DLT" so that
      * it is never silently lost and never blocks the messages behind it.
      */
     @Bean
-    public DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<String, String> kafka) {
-        DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
-                kafka, (record, ex) -> new TopicPartition(record.topic() + ".DLT", -1));
+    public DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<String, String> kafka,
+                                                 ObjectProvider<MeterRegistry> registry) {
+        DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(kafka, (record, ex) -> {
+            // Counted so that a parked message is noticed on the dashboard, not only in a log.
+            registry.ifAvailable(r -> r.counter("finflow.messages.dead.lettered", "topic", record.topic()).increment());
+            return new TopicPartition(record.topic() + ".DLT", -1);
+        });
         return new DefaultErrorHandler(recoverer, new FixedBackOff(1000L, 3L));
     }
 

@@ -84,6 +84,8 @@ check() { kubeconform -strict -summary -ignore-missing-schemas; }
 
 helm lint helm/finflow-dev-infra
 helm template finflow-infra helm/finflow-dev-infra | check
+helm lint helm/finflow-observability
+helm template finflow-observability helm/finflow-observability | check
 
 for svc in $services; do
   echo "== $svc"

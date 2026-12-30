@@ -5,6 +5,8 @@
 javaOpts: "-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError"
 
 env:
+  # Serve metrics at /actuator/prometheus, and record latency histograms so Grafana can draw percentiles.
+  SPRING_APPLICATION_JSON: '{"management":{"endpoints":{"web":{"exposure":{"include":"health,info,prometheus"}}},"metrics":{"distribution":{"percentiles-histogram":{"http.server.requests":true}}}}}'
   KAFKA_BOOTSTRAP_SERVERS: kafka:9092
   # Tokens say they come from localhost:8080 (what Keycloak announces), but a pod cannot reach
   # "localhost:8080", so the signing keys are fetched from the keycloak Service instead.

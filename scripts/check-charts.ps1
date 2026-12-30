@@ -8,6 +8,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $helm = Join-Path $root "helm"
 $infra = Join-Path $helm "finflow-dev-infra"
+$observability = Join-Path $helm "finflow-observability"
 $chart = Join-Path $helm "finflow-service"
 $common = Join-Path (Join-Path $helm "values") "common.yaml"
 $aws = Join-Path (Join-Path $helm "values") "aws-example.yaml"
@@ -25,6 +26,10 @@ if (-not (Get-Command helm -ErrorAction SilentlyContinue)) {
 Write-Host "== finflow-dev-infra" -ForegroundColor Cyan
 Run { helm lint $infra } "The infrastructure chart has errors."
 Run { helm template finflow-infra $infra | Out-Null } "The infrastructure chart does not render."
+
+Write-Host "== finflow-observability" -ForegroundColor Cyan
+Run { helm lint $observability } "The observability chart has errors."
+Run { helm template finflow-observability $observability | Out-Null } "The observability chart does not render."
 
 foreach ($svc in $services) {
     Write-Host ("== " + $svc) -ForegroundColor Cyan

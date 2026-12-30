@@ -1,0 +1,6 @@
+apiVersion: v2
+name: finflow-observability
+description: Prometheus (metrics), Loki and Alloy (logs) and Grafana (dashboards) for FinFlow. Local development setup.
+type: application
+version: 0.1.0
+appVersion: "dev"

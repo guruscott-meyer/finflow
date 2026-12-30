@@ -193,7 +193,8 @@ Within a few minutes Argo CD puts it back to what Git says. Anything you want to
 |---------|---------------|
 | `cicd-up.ps1` says there are uncommitted changes | Commit them (`git add -A; git commit -m "..."`). Jenkins and Argo CD only see commits |
 | It says GitHub has no `main`, or you have commits GitHub does not | It prints the exact `git push` or `git pull --rebase` command to run |
-| It says the token was rejected, or cannot write | Create a new token with **Contents: Read and write** on the `finflow` repository (part 2) |
+| It says the token was rejected | See the checklist just below this table. It asks again, up to three times |
+| It says the token cannot write | Create a new token with **Contents: Read and write** on the `finflow` repository (part 2) |
 | Jenkins shows no FinFlow job, or no build starts | `docker compose -f cicd\docker-compose.yml logs jenkins`. Then open the job, click *Scan Multibranch Pipeline Now* and read its *Scan Log* |
 | The scan says authentication failed | The token in `cicd\.env` is wrong or expired: `cicd-down.ps1 -ForgetToken`, then `cicd-up.ps1` |
 | Build and test fails with a Docker error | Docker memory is too low or Docker is overloaded (part 1). Rerun, or use `SKIP_TESTS` to separate a Docker problem from a test failure |
@@ -204,6 +205,23 @@ Within a few minutes Argo CD puts it back to what Git says. Anything you want to
 | Pods in `ImagePullBackOff` | The cluster cannot pull `localhost:5001/...`. Check `curl http://localhost:5001/v2/_catalog` lists the images. With Docker Desktop's *kind* cluster type instead of *kubeadm*, `localhost` means something else: switch to kubeadm |
 | Argo CD application says `ComparisonError` | It cannot read the repository: check `kubectl -n argocd get secret finflow-repo`, and that the token has not expired |
 | An application stays `OutOfSync` | Click it in Argo CD, then *App Diff*, to see exactly what differs, and tell me |
+
+### A rejected token: checklist
+
+The script tells you how many characters it received and what kind of token it looks like, without showing the token.
+
+- A fine-grained token starts with `github_pat_` and is about 90 characters long. A classic token starts with `ghp_` and is 40. If the
+  length or the start is different, you pasted something else (the token's *name*, a password, or part of it).
+- GitHub shows the token only once, right after you click **Generate token**. If you left that page, create a new one.
+- Paste with right-click in the prompt (nothing appears on screen even when it works), then press Enter. If you are unsure the paste
+  worked, run `.\scripts\cicd-up.ps1 -GitHubToken "github_pat_..."` with the token inside the quotes.
+- Test the token by itself, with no script:
+  ```
+  curl.exe -s -H "Authorization: Bearer YOUR_TOKEN" https://api.github.com/user
+  ```
+  A working token prints your account details (`"login": "guruscott-meyer"`). A bad one prints `Bad credentials`.
+- Check that the token has not expired (Settings, Developer settings, Personal access tokens), and that for a fine-grained token the
+  *Resource owner* is `guruscott-meyer` and the repository `finflow` is selected.
 
 ## 11. About GitHub
 

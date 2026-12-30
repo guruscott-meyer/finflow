@@ -183,16 +183,10 @@ if (Get-Command kubectl -ErrorAction SilentlyContinue) {
     if ($ctx -eq "docker-desktop") {
         $view = Exec { kubectl config view --minify --flatten }
         $cluster = (Exec { kubectl config view --minify -o jsonpath="{.clusters[0].name}" }).Output
-        $server = (Exec { kubectl config view --minify -o jsonpath="{.clusters[0].cluster.server}" }).Output
-        if ($view.Code -eq 0 -and $cluster -and $server) {
-            # The API is often on 127.0.0.1 with a random port (for example a kind cluster), and that address is not reachable from a container.
-            # Use host.docker.internal with the same port; the host publishes it on 127.0.0.1.
-            $uri = [System.Uri]$server
-            $port = if ($uri.IsDefaultPort) { 6443 } else { $uri.Port }
-            $containerServer = "https://host.docker.internal:" + $port
+        if ($view.Code -eq 0 -and $cluster) {
             Set-Content -Path $kubeconfigFile -Value $view.Output -Encoding ascii
             # Inside a container the cluster is reached by another name, whose certificate does not match.
-            $null = Exec { kubectl --kubeconfig $kubeconfigFile config set-cluster $cluster --server=$containerServer --insecure-skip-tls-verify=true }
+            $null = Exec { kubectl --kubeconfig $kubeconfigFile config set-cluster $cluster --server=https://kubernetes.docker.internal:6443 --insecure-skip-tls-verify=true }
             $null = Exec { kubectl --kubeconfig $kubeconfigFile config unset ("clusters." + $cluster + ".certificate-authority-data") }
             $haveCluster = $true
         }

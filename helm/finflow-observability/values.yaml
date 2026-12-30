@@ -1,0 +1,42 @@
+# Observability stack for FinFlow, sized for a laptop. Installed by Argo CD (argocd/bootstrap.yaml).
+# Data is kept in the pods only (emptyDir): a restart starts with empty graphs. On AWS, use managed services.
+
+prometheus:
+  image: prom/prometheus:v2.55.1
+  retention: 24h
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+    limits:
+      memory: 512Mi
+
+loki:
+  image: grafana/loki:3.3.2
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
+
+# Collects the logs of the FinFlow pods and sends them to Loki.
+alloy:
+  image: grafana/alloy:v1.5.1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      memory: 256Mi
+
+grafana:
+  image: grafana/grafana:11.4.0
+  adminUser: admin
+  adminPassword: admin
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
