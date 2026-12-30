@@ -1,4 +1,4 @@
 # Written by the Jenkins pipeline. Do not edit by hand.
 image:
   repository: localhost:5001/finflow/notification-service
-  tag: sha-d23883f
+  tag: sha-686a351
